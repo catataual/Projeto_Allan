@@ -6,9 +6,10 @@
 	import { APP_STATE, type AppState } from '#lib/app-state.svelte.js';
 	import { messages } from '#lib/i18n.js';
 
-	const appState = getContext<AppState>(APP_STATE);
-	const t = $derived(messages[appState.locale]);
+	const appState = getContext<AppState>(APP_STATE); // Lê idioma e partida fornecidos pelo layout principal.
+	const t = $derived(messages[appState.locale]); // Seleciona textos da tela inicial no idioma ativo.
 
+	// Fluxo de entrada no jogo: cria o estado da partida e depois aguarda a navegação assíncrona para /jogar.
 	async function startGame() {
 		appState.game = createRun(true, appState.locale);
 		await goto('/jogar');
@@ -17,6 +18,7 @@
 
 <main class="title-screen">
 	<div class="title-scene" aria-hidden="true">
+		<!-- Camadas decorativas do cenário; menu.css posiciona e compõe cada forma. -->
 		<div class="scene-moon"></div>
 		<div class="scene-haze"></div>
 		<div class="scene-ridge scene-ridge-back"></div>
@@ -29,6 +31,7 @@
 		<div class="scene-caption"><span>{t.chapterOne}</span><span>{t.forest}</span></div>
 	</div>
 	<div class="title-content">
+		<!-- Conteúdo principal: título, texto introdutório e ações disponíveis no menu. -->
 		<p class="eyebrow"><span>✦</span> {t.lands} <span>✦</span></p>
 		<h1>
 			{#if appState.locale === 'en'}

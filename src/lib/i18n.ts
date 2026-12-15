@@ -1,5 +1,6 @@
 export type Locale = 'pt' | 'en';
 
+// Textos da interface em português; as chaves correspondem às propriedades usadas pelas telas.
 const portuguese = {
 	language: 'Idioma',
 	portuguese: 'Português',
@@ -76,6 +77,7 @@ const portuguese = {
 	originalWork: 'UMA AVENTURA ORIGINAL'
 } as const;
 
+// Traduções inglesas com as mesmas chaves de portuguese para manter o contrato da interface.
 const english = {
 	language: 'Language',
 	portuguese: 'Portuguese',
@@ -152,4 +154,7 @@ const english = {
 	originalWork: 'AN ORIGINAL ADVENTURE'
 } as const;
 
+// Agrupa os dois dicionários; a tela usa locale como índice para selecionar um deles.
 export const messages = { pt: portuguese, en: english };
+// Tipo das mensagens de um idioma; componentes recebem esse formato pela propriedade t.
+export type Messages = (typeof messages)[Locale];
