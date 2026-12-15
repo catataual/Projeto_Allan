@@ -16,63 +16,69 @@
 	import { setContext } from 'svelte';
 	import type { LayoutProps } from './$types';
 
-	let { children }: LayoutProps = $props();
-	const appState = $state<AppState>({ locale: 'pt', game: createRun(false) });
-	const t = $derived(messages[appState.locale]);
-	const isGameRoute = $derived(page.url.pathname.startsWith('/jogar'));
-	const isMenuRoute = $derived(
+	let { children }: LayoutProps = $props(); // Página filha que o roteador renderiza dentro deste layout.
+	const appState = $state<AppState>({ locale: 'pt', game: createRun(false) }); // Fonte reativa única do idioma e da partida.
+	const t = $derived(messages[appState.locale]); // Dicionário de textos correspondente ao idioma escolhido.
+	const isGameRoute = $derived(page.url.pathname.startsWith('/jogar')); // Marca as rotas pertencentes ao combate.
+	const isMenuRoute = $derived( // Menu e página informativa compartilham a música do menu.
 		page.url.pathname === '/' || page.url.pathname.startsWith('/sobre')
 	);
-	const shouldPlayCombatMusic = $derived(isGameRoute && appState.game.phase === 'playing');
-	let musicUnlocked = $state(false);
-	let musicVolume = $state(30);
-	let musicMuted = $state(false);
+	const shouldPlayCombatMusic = $derived(isGameRoute && appState.game.phase === 'playing'); // Combate toca apenas durante uma luta ativa.
+	// A música só começa após a primeira interação do navegador.
+	let musicUnlocked = $state(false); // Libera áudio após interação, conforme as regras de autoplay do navegador.
+	let musicVolume = $state(30); // Percentual mostrado pelo controle deslizante.
+	let musicMuted = $state(false); // Estado visual e funcional do botão de silêncio.
 
 	setContext(APP_STATE, appState);
 
+	// Mantém a trilha alinhada à rota e ao estado da partida.
 	$effect(() => {
+		// Inicia a trilha do menu somente depois do desbloqueio e na rota adequada.
 		if (musicUnlocked && isMenuRoute) startMenuMusic();
 		else stopMenuMusic();
 
+		// A trilha de combate depende simultaneamente da rota e da fase ativa do jogo.
 		if (musicUnlocked && shouldPlayCombatMusic) startCombatMusic();
 		else stopCombatMusic();
 	});
 
 	function unlockMusic() {
-		musicUnlocked = true;
+		musicUnlocked = true; // Marca que houve gesto do usuário para permitir reprodução.
 		if (isMenuRoute) startMenuMusic();
 		else if (shouldPlayCombatMusic) startCombatMusic();
 	}
 
 	function toggleMusicMute() {
+		// Se já estiver mutado ou no volume zero, restaura o áudio.
 		if (musicMuted || musicVolume === 0) {
 			musicMuted = false;
 			if (musicVolume === 0) {
-				musicVolume = 30;
-				setMusicVolume(0.3);
+				musicVolume = 30; // Atualiza o controle para refletir o volume restaurado.
+				setMusicVolume(0.3); // O módulo de áudio recebe volume entre zero e um.
 			}
 		} else {
-			musicMuted = true;
+			musicMuted = true; // Caso contrário, silencia as trilhas.
 		}
-		setMusicMuted(musicMuted);
+		setMusicMuted(musicMuted); // Mantém o estado visual e os players de áudio sincronizados.
 	}
 
+	// Converte o valor percentual do controle para o intervalo de áudio.
 	function changeMusicVolume(value: string) {
-		musicVolume = Number(value);
-		setMusicVolume(musicVolume / 100);
+		musicVolume = Number(value); // Converte o valor textual do input para percentual numérico.
+		setMusicVolume(musicVolume / 100); // Converte o percentual da interface para o intervalo 0..1 do áudio.
 		if (musicVolume > 0 && musicMuted) {
 			musicMuted = false;
-			setMusicMuted(false);
+			setMusicMuted(false); // Aumentar o volume também remove o silêncio ativo.
 		}
 	}
 
 	function toggleLanguage(locale: Locale) {
-		appState.locale = locale;
-		appState.game = setGameLocale(appState.game, locale);
+		appState.locale = locale; // Atualiza os textos de todas as telas reativas.
+		appState.game = setGameLocale(appState.game, locale); // Traduz também cartas, inimigo e mensagens da partida.
 	}
 
 	function restartRun() {
-		appState.game = createRun(true, appState.locale);
+		appState.game = createRun(true, appState.locale); // Cria um baralho embaralhado no idioma atualmente selecionado.
 	}
 </script>
 
@@ -85,6 +91,7 @@
 </svelte:head>
 
 <div class="game-shell" lang={appState.locale === 'en' ? 'en' : 'pt-BR'}>
+	<!-- Cabeçalho persistente: marca do jogo, estado da jornada, idioma, áudio e navegação. -->
 	<header class="topbar">
 		<a class="brand" href="/" aria-label={t.backToMenu}>
 			<span class="brand-mark">V</span>
@@ -144,5 +151,6 @@
 
 	{@render children()}
 
+	<!-- Rodapé compartilhado por todas as rotas. -->
 	<footer><span>{t.title.toUpperCase()}</span><span>{t.prototype} <i>•</i> {t.originalWork}</span></footer>
 </div>

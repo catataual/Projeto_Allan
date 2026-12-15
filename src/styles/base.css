@@ -1,4 +1,4 @@
-/* Regras que todas as telas compartilham: página, cabeçalho e rodapé. */
+/* Base compartilhada: página, cabeçalho, controles e rodapé. */
 * {
 	box-sizing: border-box;
 }

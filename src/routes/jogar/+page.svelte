@@ -1,28 +1,41 @@
 <script lang="ts">
 	import { getContext, onDestroy } from 'svelte';
 	import { APP_STATE, type AppState } from '#lib/app-state.svelte.js';
-	import { messages } from '#lib/i18n.js';
 	import {
 		advanceEncounter,
 		createRun,
 		endTurn,
 		playCard,
 		type Card,
-		type CardEffect,
+		type GamePhase,
+		type GameState
 	} from '#lib/game.js';
+	import { messages } from '#lib/i18n.js';
 	import {
-		playPhaseMusic,
 		playGameSound,
+		playPhaseMusic,
 		startCombatMusic,
 		stopCombatMusic,
 		type GameSound
 	} from '#lib/sounds.js';
+	import BattleBoard from './BattleBoard.svelte';
+	import CardActions from './CardActions.svelte';
+	import type {
+		CombatFeedback,
+		CombatSnapshot,
+		EnemyMotion,
+		FeedbackKind,
+		FeedbackTarget
+	} from './combat-types.js';
 
-	const appState = getContext<AppState>(APP_STATE);
-	const t = $derived(messages[appState.locale]);
-	const game = $derived(appState.game);
+	// A rota lê o estado compartilhado e seleciona os textos do idioma ativo.
+	const appState = getContext<AppState>(APP_STATE); // Obtém o estado fornecido pelo layout da aplicação.
+	const t = $derived(messages[appState.locale]); // Recalcula os textos quando o idioma muda.
+	const game = $derived(appState.game); // Mantém a tela sincronizada com a partida compartilhada.
 	type CardSoundKey = Exclude<Card['cardKey'], 'vitalDew' | 'emberBreath'>;
-	const cardSounds: Record<CardSoundKey, GameSound> = {
+
+	// Cartas sem som próprio usam esta tabela; cura e compra são tratadas separadamente abaixo.
+	const cardSounds: Record<CardSoundKey, GameSound> = { // Cada chave liga um tipo de carta ao som apropriado.
 		ashBlade: 'blade',
 		ironStance: 'shield',
 		breaker: 'punch',
@@ -30,400 +43,275 @@
 		lifeDrain: 'punch'
 	};
 
-	type FeedbackKind = 'damage' | 'heal' | 'block' | 'blocked' | 'shield';
-	type EnemyMotion = 'hit' | 'attack' | 'guard';
-	type CombatFeedback = { id: number; amount: number; kind: FeedbackKind };
+	// Ao mudar de fase, seleciona a ação de música correspondente.
+	const musicByPhase: Record<GamePhase, () => void> = { // O estado da luta escolhe qual rotina de música executar.
+		playing: startCombatMusic,
+		victory: () => {
+			stopCombatMusic();
+			playPhaseMusic();
+		},
+		defeat: stopCombatMusic
+	};
 
-	let playerFeedback = $state<CombatFeedback | null>(null);
-	let enemyFeedback = $state<CombatFeedback | null>(null);
-	let enemyMotion = $state<EnemyMotion | null>(null);
-	let enemyMotionId = $state(0);
-	let feedbackId = 0;
-	let playerFeedbackTimeout: ReturnType<typeof setTimeout> | undefined;
-	let enemyFeedbackTimeout: ReturnType<typeof setTimeout> | undefined;
-	let enemyMotionTimeout: ReturnType<typeof setTimeout> | undefined;
+	// Estado reativo apresentado pelos componentes, agrupado por alvo e movimento.
+	let feedback = $state<Record<FeedbackTarget, CombatFeedback | null>>({
+		player: null,
+		enemy: null
+	});
+	// motion escolhe a classe CSS; id permite repetir a mesma animação em ações seguidas.
+	let enemyAnimation = $state<{ motion: EnemyMotion | null; id: number }>({
+		motion: null,
+		id: 0
+	});
 
-	let hasPreviousState = false;
-	let previousPlayerHp = 0;
-	let previousPlayerBlock = 0;
-	let previousEnemyHp = 0;
-	let previousEnemyBlock = 0;
-	let previousTurn = 0;
-	let previousEncounter = 0;
-	let previousPhase: typeof game.phase = 'playing';
-	let previousEnemyIntent: typeof game.enemyIntent = { type: 'attack', amount: 0 };
+	// Timers encerram feedbacks antigos; contadores geram chaves novas para reiniciar animações.
+	const feedbackTimers: Partial<Record<FeedbackTarget, ReturnType<typeof setTimeout>>> = {}; // Guarda um timer para cada alvo.
+	let enemyMotionTimer: ReturnType<typeof setTimeout> | undefined; // Guarda o timer que encerra o movimento do inimigo.
+	let feedbackId = 0; // Identificador único usado pelo bloco #key do feedback.
+	let animationId = 0; // Identificador que reinicia o bloco #key do inimigo.
+	let previousState: CombatSnapshot | null = null; // Snapshot vazio até o primeiro efeito reativo.
 
-	function format(text: string, values: Record<string, string | number>): string {
-		return text.replace(/\{(\w+)\}/g, (_, key: string) => String(values[key] ?? ''));
+	// Guarda só os campos necessários para comparar a rodada anterior com a atual.
+	function snapshot(state: GameState): CombatSnapshot {
+		// Copia valores simples e a intenção para que a comparação não dependa de campos irrelevantes.
+		return {
+			playerHp: state.playerHp,
+			playerBlock: state.playerBlock,
+			enemyHp: state.enemyHp,
+			enemyBlock: state.enemyBlock,
+			turn: state.turn,
+			encounter: state.encounter,
+			phase: state.phase,
+			enemyIntent: state.enemyIntent
+		};
 	}
 
-	function showPlayerFeedback(kind: FeedbackKind, amount = 0) {
-		playerFeedback = { id: ++feedbackId, amount, kind };
-		if (playerFeedbackTimeout) clearTimeout(playerFeedbackTimeout);
-		playerFeedbackTimeout = setTimeout(() => {
-			playerFeedback = null;
-			playerFeedbackTimeout = undefined;
+	// Exibe um feedback por 900 ms e substitui o timer anterior daquele alvo.
+	function showFeedback(target: FeedbackTarget, kind: FeedbackKind, amount = 0): void {
+		// O id muda para que o componente reinicie a animação do feedback.
+		feedback[target] = { id: ++feedbackId, amount, kind };
+		const timer = feedbackTimers[target]; // Recupera o timer que pertence ao alvo atual.
+		// Evita deixar dois timers disputando qual feedback deve desaparecer.
+		if (timer) clearTimeout(timer); // Cancela a remoção anterior antes de iniciar outro prazo.
+
+		// Ao vencer o prazo, remove o texto e libera a referência ao timer.
+		feedbackTimers[target] = setTimeout(() => {
+			feedback[target] = null;
+			delete feedbackTimers[target];
 		}, 900);
 	}
 
-	function showEnemyFeedback(kind: FeedbackKind, amount = 0) {
-		enemyFeedback = { id: ++feedbackId, amount, kind };
-		if (enemyFeedbackTimeout) clearTimeout(enemyFeedbackTimeout);
-		enemyFeedbackTimeout = setTimeout(() => {
-			enemyFeedback = null;
-			enemyFeedbackTimeout = undefined;
-		}, 900);
-	}
+	// Troca o movimento do inimigo e reinicia a animação visual após 550 ms.
+	function animateEnemy(motion: EnemyMotion): void {
+		// Incrementar o id faz o bloco #key do Svelte recriar o elemento animado.
+		enemyAnimation = { motion, id: ++animationId };
+		// Cancela a animação anterior para que o novo movimento tenha seu próprio prazo.
+		if (enemyMotionTimer) clearTimeout(enemyMotionTimer);
 
-	function animateEnemy(motion: EnemyMotion) {
-		enemyMotion = motion;
-		enemyMotionId += 1;
-		if (enemyMotionTimeout) clearTimeout(enemyMotionTimeout);
-		enemyMotionTimeout = setTimeout(() => {
-			enemyMotion = null;
-			enemyMotionTimeout = undefined;
+		enemyMotionTimer = setTimeout(() => {
+			enemyAnimation.motion = null; // Remove a classe visual quando a animação termina.
+			enemyMotionTimer = undefined; // Indica que não há timer ativo para cancelar.
 		}, 550);
 	}
 
-	$effect(() => {
-		const current = game;
-		if (!hasPreviousState) {
-			previousPlayerHp = current.playerHp;
-			previousPlayerBlock = current.playerBlock;
-			previousEnemyHp = current.enemyHp;
-			previousEnemyBlock = current.enemyBlock;
-			previousTurn = current.turn;
-			previousEncounter = current.encounter;
-			previousPhase = current.phase;
-			previousEnemyIntent = current.enemyIntent;
-			hasPreviousState = true;
-			return;
-		}
+	// Encaminha a nova fase para a ação de música definida na tabela acima.
+	function syncMusic(current: GamePhase, previous: GamePhase): void {
+		if (current !== previous) musicByPhase[current](); // Não reinicia a música se a fase não mudou.
+	}
 
-		if (current.phase !== previousPhase) {
-			if (current.phase === 'victory') {
-				stopCombatMusic();
-				playPhaseMusic();
-			} else if (current.phase === 'defeat') {
-				stopCombatMusic();
-			} else {
-				startCombatMusic();
-			}
-		}
-
-		const newRun =
+	// Reconhece uma reinicialização para não exibir feedback como se fosse uma ação de combate.
+	function isFreshRun(current: GameState, previous: CombatSnapshot): boolean {
+		return (
 			current.encounter === 0 &&
 			current.turn === 1 &&
 			current.playerHp === current.playerMaxHp &&
 			current.enemyHp === current.enemyMaxHp &&
-			(previousEncounter !== 0 || previousTurn !== 1 || previousPhase !== 'playing');
-		const encounterChanged = current.encounter !== previousEncounter;
-		const turnResolved =
-			!encounterChanged &&
-			(current.turn > previousTurn ||
-				(current.phase === 'defeat' && previousPhase === 'playing'));
-
-		if (turnResolved && previousEnemyIntent.type === 'attack') {
-			animateEnemy('attack');
-			const damage = Math.max(0, previousEnemyIntent.amount - previousPlayerBlock);
-			if (damage === 0 && previousPlayerBlock > 0) showPlayerFeedback('blocked');
-		} else if (turnResolved && previousEnemyIntent.type === 'guard') {
-			animateEnemy('guard');
-			const gainedBlock = current.enemyBlock - previousEnemyBlock;
-			if (gainedBlock > 0) showEnemyFeedback('block', gainedBlock);
-		}
-
-		if (!newRun) {
-			if (encounterChanged) {
-				if (current.playerHp > previousPlayerHp) {
-					showPlayerFeedback('heal', current.playerHp - previousPlayerHp);
-				}
-			} else {
-				if (current.playerHp < previousPlayerHp) {
-					showPlayerFeedback('damage', previousPlayerHp - current.playerHp);
-				} else if (current.playerHp > previousPlayerHp) {
-					showPlayerFeedback('heal', current.playerHp - previousPlayerHp);
-				} else if (!turnResolved && current.playerBlock > previousPlayerBlock) {
-					showPlayerFeedback('block', current.playerBlock - previousPlayerBlock);
-				}
-
-				if (current.enemyHp < previousEnemyHp) {
-					showEnemyFeedback('damage', previousEnemyHp - current.enemyHp);
-					if (!turnResolved) animateEnemy('hit');
-				} else if (current.enemyBlock < previousEnemyBlock) {
-					showEnemyFeedback('shield', previousEnemyBlock - current.enemyBlock);
-					if (!turnResolved) animateEnemy('hit');
-				}
-			}
-		}
-
-		previousPlayerHp = current.playerHp;
-		previousPlayerBlock = current.playerBlock;
-		previousEnemyHp = current.enemyHp;
-		previousEnemyBlock = current.enemyBlock;
-		previousTurn = current.turn;
-		previousEncounter = current.encounter;
-		previousPhase = current.phase;
-		previousEnemyIntent = current.enemyIntent;
-	});
-
-	onDestroy(() => {
-		if (playerFeedbackTimeout) clearTimeout(playerFeedbackTimeout);
-		if (enemyFeedbackTimeout) clearTimeout(enemyFeedbackTimeout);
-		if (enemyMotionTimeout) clearTimeout(enemyMotionTimeout);
-		stopCombatMusic();
-	});
-
-	function restartRun() {
-		appState.game = createRun(true, appState.locale);
-		startCombatMusic();
+			(previous.encounter !== 0 || previous.turn !== 1 || previous.phase !== 'playing')
+		);
 	}
 
-	function handlePlayCard(cardId: string) {
-		const current = appState.game;
-		const card = current.hand.find((item) => item.id === cardId);
-		if (!card) return;
+	// Converte a intenção inimiga anterior em animação e feedback de bloqueio, se aplicável.
+	function updateTurnFeedback(
+		current: GameState,
+		previous: CombatSnapshot,
+		turnResolved: boolean
+	): void {
+		if (!turnResolved) return; // Só anima ações inimigas quando a rodada realmente foi resolvida.
 
-		const next = playCard(current, cardId);
-		if (next === current) return;
+		animateEnemy(previous.enemyIntent.type); // Reproduz a intenção anunciada antes da atualização do turno.
+		if (previous.enemyIntent.type === 'attack') {
+			const damage = Math.max(0, previous.enemyIntent.amount - previous.playerBlock); // Calcula o ataque após o bloqueio existente.
+			if (damage === 0 && previous.playerBlock > 0) showFeedback('player', 'blocked'); // Mostra "bloqueado" se a defesa anulou o golpe.
+			return; // Ataques não aumentam o bloqueio inimigo, então não seguem para a lógica abaixo.
+		}
 
+		const gainedBlock = current.enemyBlock - previous.enemyBlock; // Mede apenas o bloqueio obtido nesta ação.
+		if (gainedBlock > 0) showFeedback('enemy', 'block', gainedBlock); // Exibe o valor quando a defesa foi aplicada.
+	}
+
+	// Compara vida e bloqueio; as diferenças determinam o texto e a animação exibidos.
+	function updateHealthFeedback(
+		current: GameState,
+		previous: CombatSnapshot,
+		isNewRun: boolean,
+		encounterChanged: boolean,
+		turnResolved: boolean
+	): void {
+		if (isNewRun) return; // A partida nova não deve parecer uma cura ou um golpe recém-aplicado.
+
+		if (encounterChanged) {
+			// Entre fases só mostramos a cura de transição, não diferenças de combate.
+			if (current.playerHp > previous.playerHp) {
+				showFeedback('player', 'heal', current.playerHp - previous.playerHp);
+			}
+			return;
+		}
+
+		// A variação de vida escolhe dano ou cura; sem variação, pode ter aumentado o bloqueio.
+		if (current.playerHp < previous.playerHp) { // Vida menor significa dano recebido.
+			showFeedback('player', 'damage', previous.playerHp - current.playerHp);
+		} else if (current.playerHp > previous.playerHp) { // Vida maior significa cura recebida.
+			showFeedback('player', 'heal', current.playerHp - previous.playerHp);
+		} else if (!turnResolved && current.playerBlock > previous.playerBlock) { // Sem dano/cura, detecta bloqueio de carta.
+			showFeedback('player', 'block', current.playerBlock - previous.playerBlock);
+		}
+
+		// Dano inimigo tem prioridade sobre redução do escudo para não duplicar o feedback.
+		if (current.enemyHp < previous.enemyHp) { // Diminuição de vida é mais importante que a mudança simultânea de escudo.
+			showFeedback('enemy', 'damage', previous.enemyHp - current.enemyHp);
+			if (!turnResolved) animateEnemy('hit'); // Uma carta atingiu o inimigo fora da resolução do turno.
+		} else if (current.enemyBlock < previous.enemyBlock) { // Sem dano à vida, detecta escudo consumido.
+			showFeedback('enemy', 'shield', previous.enemyBlock - current.enemyBlock);
+			if (!turnResolved) animateEnemy('hit'); // O impacto visual acompanha a redução do escudo.
+		}
+	}
+
+	// Observa o estado compartilhado e compara snapshots; é a parte reativa que coordena música, feedback e animações.
+	$effect(() => {
+		// O jogo atual é reativo; o snapshot anterior é a referência para detectar diferenças.
+		const current = game; // Captura o estado reativo desta execução do efeito.
+		const previous = previousState; // Captura o último snapshot salvo para comparação.
+		if (!previous) {
+			// Na primeira execução não há ação anterior para comparar.
+			previousState = snapshot(current);
+			return;
+		}
+
+		// Música muda somente quando a fase difere da execução anterior.
+		syncMusic(current.phase, previous.phase);
+		// Encontro novo não conta como turno resolvido do inimigo anterior.
+		const encounterChanged = current.encounter !== previous.encounter; // Detecta a passagem para outro inimigo.
+		// Turno resolvido é identificado por avanço de turno ou derrota durante um ataque.
+		const turnResolved =
+			!encounterChanged &&
+			(current.turn > previous.turn ||
+				(current.phase === 'defeat' && previous.phase === 'playing'));
+		// Reinícios restauram os valores iniciais e não devem parecer cura/dano de combate.
+		const newRun = isFreshRun(current, previous); // Distingue reinício de alterações normais na luta.
+
+		// Cada função compara uma parte do estado e publica somente os feedbacks correspondentes.
+		updateTurnFeedback(current, previous, turnResolved);
+		updateHealthFeedback(current, previous, newRun, encounterChanged, turnResolved);
+		// Salva a situação final para que a próxima mudança tenha uma referência correta.
+		previousState = snapshot(current);
+	});
+
+	// Cancela timers pendentes ao sair da rota e encerra a música de combate.
+	onDestroy(() => {
+		// Limpa os dois possíveis feedbacks e o movimento do inimigo antes do unmount.
+		for (const timer of Object.values(feedbackTimers)) {
+			if (timer) clearTimeout(timer); // Impede callbacks de atualizarem componentes já removidos.
+		}
+		if (enemyMotionTimer) clearTimeout(enemyMotionTimer); // Cancela também o timer da animação inimiga.
+		stopCombatMusic(); // Para áudio da rota ao desmontar a página.
+	});
+
+	// Reinicia a partida compartilhada e retoma a trilha do combate.
+	function restartRun(): void {
+		appState.game = createRun(true, appState.locale); // Substitui a partida e usa o idioma selecionado na aplicação.
+		startCombatMusic(); // Reinicia a trilha para a nova luta.
+	}
+
+	// Escolhe o som da carta com base no efeito que realmente aconteceu.
+	function playCardSound(card: Card, current: GameState, next: GameState): void {
+		// Cura e compra só tocam som se a ação realmente alterou a partida.
 		if (card.cardKey === 'vitalDew') {
-			if (next.playerHp > current.playerHp) playGameSound('heal');
+			if (next.playerHp > current.playerHp) playGameSound('heal'); // Evita som se a vida já estava no máximo.
 		} else if (card.cardKey === 'emberBreath') {
-			if (next.hand.length > current.hand.length - 1) playGameSound('draw');
+			if (next.hand.length > current.hand.length - 1) playGameSound('draw'); // A carta jogada saiu da mão; compara as cartas compradas.
 		} else {
+			// Para as demais cartas, o mapa seleciona o efeito sonoro correspondente.
 			playGameSound(cardSounds[card.cardKey]);
 		}
 
+		// O dreno toca o som de cura ligeiramente depois do impacto.
 		if (card.cardKey === 'lifeDrain' && next.playerHp > current.playerHp) {
-			setTimeout(() => playGameSound('heal'), 180);
+			setTimeout(() => playGameSound('heal'), 180); // Atrasa a cura para separá-la do som do dano.
 		}
-
-		if (next.phase === 'playing') startCombatMusic();
-		appState.game = next;
 	}
 
-	function handleEndTurn() {
-		const current = appState.game;
-		const next = endTurn(current);
+	// Valida a jogada pelo motor; só toca sons e atualiza o estado se a carta foi aceita.
+	function handlePlayCard(cardId: string): void {
+		// Guarda o estado original para comparar o resultado e escolher os efeitos sonoros.
+		const current = appState.game; // Guarda a referência anterior para validar o resultado.
+		// A carta precisa ainda estar na mão, por exemplo, se um clique antigo for processado.
+		const card = current.hand.find((item) => item.id === cardId);
+		if (!card) return; // Ignora um clique com id que já não pertence à mão atual.
 
-		const enemyActionResolved = next.turn > current.turn || next.phase === 'defeat';
-		if (enemyActionResolved && current.enemyIntent.type === 'attack') {
-			playGameSound('punch');
-		}
-		if (next.turn > current.turn) playGameSound('draw');
+		// O motor devolve o mesmo objeto se a carta não puder ser jogada.
+		const next = playCard(current, cardId); // O motor valida fase, energia e aplica o efeito.
+		if (next === current) return; // O motor retorna a mesma referência quando rejeita a jogada.
 
-		if (next.phase === 'playing') startCombatMusic();
-		appState.game = next;
+		// Efeitos sonoros e trilha são sincronizados antes de publicar o novo estado.
+		playCardSound(card, current, next);
+		if (next.phase === 'playing') startCombatMusic(); // Mantém a música de combate se a luta continua.
+		appState.game = next; // Publica o estado aceito para os componentes reativos.
 	}
 
-	function handleAdvanceEncounter() {
-		const current = appState.game;
-		const next = advanceEncounter(current);
-		if (next.playerHp > current.playerHp) playGameSound('heal');
-		if (next.phase === 'playing') startCombatMusic();
-		appState.game = next;
+	// Resolve o turno, toca os sons das ações confirmadas e publica o novo estado.
+	function handleEndTurn(): void {
+		// Mantém o estado anterior para identificar as ações que realmente foram resolvidas.
+		const current = appState.game; // Conserva a intenção antiga antes de resolver o turno.
+		const next = endTurn(current); // Calcula veneno, ação inimiga e preparação da próxima rodada.
+		const enemyActionResolved = next.turn > current.turn || next.phase === 'defeat'; // Distingue turno concluído de ação bloqueada.
+
+		// Ataque inimigo e compra de mão têm sons separados.
+		if (enemyActionResolved && current.enemyIntent.type === 'attack') playGameSound('punch'); // Som apenas se um ataque foi resolvido.
+		if (next.turn > current.turn) playGameSound('draw'); // Compra acontece quando a rodada seguinte começou.
+		if (next.phase === 'playing') startCombatMusic(); // Mantém a trilha enquanto a luta permanece ativa.
+		appState.game = next; // Atualiza a interface com o resultado calculado.
 	}
 
-	function cardCategory(effect: CardEffect): string {
-		if (effect.type === 'damage' || effect.type === 'drain') return t.attackCard;
-		if (effect.type === 'block') return t.techniqueCard;
-		if (effect.type === 'heal') return t.ritualCard;
-		if (effect.type === 'poison') return t.poisonCard;
-		return t.strategyCard;
+	// Avança para a próxima fase após vitória e reproduz a cura, se ela ocorreu.
+	function handleAdvanceEncounter(): void {
+		// A função do motor valida a vitória e constrói o estado do próximo encontro.
+		const current = appState.game; // Guarda vida atual para detectar a cura da transição.
+		const next = advanceEncounter(current); // Pede ao motor para validar e preparar o encontro seguinte.
+
+		// A brasa só toca o som de cura quando a vida de fato aumentou.
+		if (next.playerHp > current.playerHp) playGameSound('heal'); // Toca cura somente se a vida realmente aumentou.
+		if (next.phase === 'playing') startCombatMusic(); // Retoma a música se o próximo encontro foi iniciado.
+		appState.game = next; // Publica o novo encontro para a tela.
 	}
 </script>
+
 <main>
-		<div class="chapter-line">
-			<div>
-				<p class="eyebrow">{t.chapterLabel} <span>•</span> {game.stageName}</p>
-				<h1>{t.stageTitles[game.encounter]}</h1>
-			</div>
-			<div class="encounter-number"><span>{t.stageLabel}</span><strong>{String(game.encounter + 1).padStart(2, '0')} <i>/ {String(game.totalEncounters).padStart(2, '0')}</i></strong></div>
-		</div>
-
-		<section class="battle-board" aria-label={t.battlefield}>
-			<div class="atmosphere"></div>
-			<div class="ground-glow"></div>
-
-			{#key playerFeedback?.id ?? 0}
-			<aside
-				class="hero-panel"
-				class:hero-hit={playerFeedback?.kind === 'damage'}
-				class:hero-heal={playerFeedback?.kind === 'heal'}
-				class:hero-blocked={playerFeedback?.kind === 'blocked' || playerFeedback?.kind === 'block'}
-			>
-				{#if playerFeedback}
-					<span
-						class="combat-feedback hero-feedback"
-						class:feedback-heal={playerFeedback.kind === 'heal'}
-						class:feedback-block={playerFeedback.kind === 'block' || playerFeedback.kind === 'blocked'}
-						aria-hidden="true"
-					>
-						{#if playerFeedback.kind === 'damage'}
-							−{playerFeedback.amount} {t.vitality}
-						{:else if playerFeedback.kind === 'heal'}
-							+{playerFeedback.amount} {t.vitality}
-						{:else if playerFeedback.kind === 'block'}
-							+{playerFeedback.amount} {t.block}
-						{:else}
-							{t.damageBlocked}
-						{/if}
-					</span>
-				{/if}
-				<div class="hero-avatar"><span>ᚨ</span><i></i></div>
-				<p class="eyebrow">{t.traveler}</p>
-				<h2>Maera</h2>
-				<p class="hero-subtitle">{t.heroSubtitle}</p>
-				<div class="health-label"><span>{t.vitality}</span><strong>{game.playerHp}<small> / {game.playerMaxHp}</small></strong></div>
-				<div class="health-track"><span class="health-fill" style={`width: ${(game.playerHp / game.playerMaxHp) * 100}%`}></span></div>
-				{#if game.playerBlock > 0}
-					<div class="block-pill">⬡ <strong>{game.playerBlock}</strong> {t.block}</div>
-				{/if}
-				<div class="hero-meta"><span>✦</span> {t.heroMeta}</div>
-			</aside>
-			{/key}
-
-			<div class="combat-center">
-				<div class="enemy-intent" class:guarding={game.enemyIntent.type === 'guard'}>
-					<span class="intent-icon">{game.enemyIntent.type === 'attack' ? '⌁' : '⬡'}</span>
-					<div>
-						<strong>{game.enemyIntent.type === 'attack' ? t.attackIntent : t.guardIntent}</strong>
-						<span>{game.enemyIntent.type === 'attack' ? `${game.enemyIntent.amount} ${t.damage}` : `${game.enemyIntent.amount} ${t.guard}`}</span>
-					</div>
-				</div>
-
-				{#key enemyMotionId}
-					<div
-						class="enemy-art"
-						class:enemy-watcher={game.encounter === 0}
-						class:enemy-witch={game.encounter === 1}
-						class:enemy-boss={game.encounter === 2}
-						class:enemy-hit={enemyMotion === 'hit'}
-						class:enemy-attacking={enemyMotion === 'attack'}
-						class:enemy-guarding={enemyMotion === 'guard'}
-						aria-label={`${t.enemyArt} ${game.enemyName}`}
-					>
-						<div class="enemy-halo"></div>
-						<div class="enemy-adornment" aria-hidden="true"></div>
-						<div class="enemy-cloak"></div>
-						<div class="enemy-mask">
-							<span class="eye eye-left"></span><span class="eye eye-right"></span>
-							<span class="mask-mark"></span>
-						</div>
-						<div class="enemy-shadow"></div>
-						{#if game.enemyBlock > 0}
-							<div class="enemy-shield">⬡ {game.enemyBlock}</div>
-						{/if}
-						{#if enemyFeedback}
-							<span
-								class="combat-feedback enemy-feedback"
-								class:feedback-heal={enemyFeedback.kind === 'heal'}
-								class:feedback-block={enemyFeedback.kind === 'block' || enemyFeedback.kind === 'shield'}
-								aria-hidden="true"
-							>
-								{#if enemyFeedback.kind === 'damage'}
-									−{enemyFeedback.amount} {t.damage}
-								{:else if enemyFeedback.kind === 'shield'}
-									−{enemyFeedback.amount} {t.block}
-								{:else}
-									+{enemyFeedback.amount} {t.block}
-								{/if}
-							</span>
-						{/if}
-					</div>
-				{/key}
-
-				<div class="enemy-details">
-					<p class="eyebrow">{game.enemyTitle}</p>
-					<h2>{game.enemyName}</h2>
-					<div class="enemy-health">
-						<span class="health-track"><span class="enemy-health-fill" style={`width: ${(game.enemyHp / game.enemyMaxHp) * 100}%`}></span></span>
-						<strong>{game.enemyHp}<small> / {game.enemyMaxHp}</small></strong>
-					</div>
-					{#if game.enemyPoison > 0}
-						<p class="poison-status">☠ {t.poisonedStatus} {game.enemyPoison} × {game.enemyPoisonTurns} {t.turns}</p>
-					{/if}
-				</div>
-				<div class="combat-log" aria-live="polite">
-					{#each game.log.slice(0, 2) as entry, index (entry + index)}
-						<p>{entry}</p>
-					{/each}
-				</div>
-			</div>
-
-			<aside class="relic-panel">
-				<p class="eyebrow">{t.relic}</p>
-				<div class="relic-icon">✧</div>
-				<strong>{t.ember}</strong>
-				<span>{t.emberDescription}</span>
-				<div class="relic-divider"></div>
-				<p class="relic-note">{t.relicNote}</p>
-			</aside>
-
-			<div class="turn-indicator"><span>{t.turn}</span><strong>{String(game.turn).padStart(2, '0')}</strong></div>
-		</section>
-
-		<section class="action-area" aria-label={t.playerHand}>
-			<div class="hand-heading">
-				<div class="pile-count"><span class="pile-icon">▤</span><span>{t.drawPile} <strong>{game.drawPile.length}</strong></span></div>
-				<div class="hand-title"><span class="eyebrow">{t.hand}</span><span class="hand-count">{game.hand.length} {t.cards}</span></div>
-				<div class="pile-count discard-count"><span>{t.discardPile} <strong>{game.discardPile.length}</strong></span><span class="pile-icon">▤</span></div>
-			</div>
-
-			<div class="cards-row">
-				{#each game.hand as card (card.id)}
-					<button
-						class="card"
-						class:unaffordable={game.energy < card.cost}
-						disabled={game.energy < card.cost || game.phase !== 'playing'}
-						onclick={() => handlePlayCard(card.id)}
-						aria-label={format(t.cardAria, {
-							name: card.name,
-							cost: card.cost,
-							description: card.description
-						})}
-					>
-						<span class="card-cost">{card.cost}</span>
-						<span
-							class="card-art"
-							class:art-attack={card.effect.type === 'damage' || card.effect.type === 'drain'}
-							class:art-guard={card.effect.type === 'block'}
-							class:art-heal={card.effect.type === 'heal'}
-							class:art-poison={card.effect.type === 'poison'}
-							class:art-draw={card.effect.type === 'draw'}
-						>
-							<span>{card.glyph}</span>
-						</span>
-						<strong class="card-name">{card.name}</strong>
-						<span class="card-rule"></span>
-						<span class="card-description">{card.description}</span>
-						<span class="card-type">{cardCategory(card.effect)}</span>
-					</button>
-				{/each}
-			</div>
-
-			<div class="controls-row">
-				<div class="energy-display">
-					<span class="energy-gem">✦</span>
-					<span class="energy-value">{game.energy}</span>
-					<span class="energy-divider">/</span>
-					<span class="energy-max">3</span>
-					<span class="energy-label">{t.energy}</span>
-				</div>
-				{#if game.phase === 'playing'}
-					<button class="end-turn" onclick={handleEndTurn}>{t.endTurn} <span>→</span></button>
-				{:else}
-					<div class="result-banner" class:victory={game.phase === 'victory'}>
-						<strong>{game.phase === 'victory' ? game.encounter === game.totalEncounters - 1 ? t.journeyComplete : t.stageComplete : t.journeyOver}</strong>
-						{#if game.phase === 'victory' && game.encounter < game.totalEncounters - 1}
-							<button onclick={handleAdvanceEncounter}>{t.nextStage} <span>→</span></button>
-						{:else}
-							<button onclick={restartRun}>{t.playAgain} <span>↻</span></button>
-						{/if}
-					</div>
-				{/if}
-				<div class="deck-hint">{t.cardHint}</div>
-			</div>
-		</section>
+	<!-- O tabuleiro recebe estado e animações; a área de ações recebe o mesmo jogo e callbacks. -->
+	<BattleBoard
+		{game}
+		{t}
+		playerFeedback={feedback.player}
+		enemyFeedback={feedback.enemy}
+		enemyMotion={enemyAnimation.motion}
+		enemyMotionId={enemyAnimation.id}
+	/>
+	<!-- Encaminha os cliques de cartas e controles à lógica desta rota. -->
+	<CardActions
+		{game}
+		{t}
+		onPlayCard={handlePlayCard}
+		onEndTurn={handleEndTurn}
+		onAdvanceEncounter={handleAdvanceEncounter}
+		onRestartRun={restartRun}
+	/>
 </main>

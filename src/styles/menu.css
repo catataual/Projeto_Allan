@@ -1,4 +1,4 @@
-/* Menu: composição da cena, tipografia do título e botões iniciais. */
+/* Cena do menu, título e ações iniciais. */
 .title-screen {
 	display: grid;
 	min-height: min(680px, calc(100vh - 150px));
@@ -44,7 +44,7 @@
 	border-width: 0 1px 1px 0;
 }
 
-/* Círculo iluminado com gradiente radial e brilho externo. */
+/* Lua, neblina, montanhas e árvores compõem o cenário. */
 .scene-moon {
 	position: absolute;
 	top: 13%;
@@ -269,6 +269,16 @@
 	height: 5px;
 	background: #9c7154;
 	box-shadow: 0 0 12px #a963455c;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.primary-action {
+		transition: none;
+	}
+
+	.primary-action:hover {
+		transform: none;
+	}
 }
 
 @media (max-width: 900px) {

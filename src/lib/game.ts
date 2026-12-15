@@ -1,229 +1,111 @@
 import type { Locale } from './i18n.js';
+import { CARD_LIBRARY, ENCOUNTERS, STARTING_DECK } from './game-data.js';
+import type { Card, CardKey, EnemyIntent, GameState } from './game-types.js';
 
-export type CardEffect =
-	| { type: 'damage'; amount: number }
-	| { type: 'block'; amount: number }
-	| { type: 'heal'; amount: number }
-	| { type: 'poison'; amount: number; turns: number }
-	| { type: 'draw'; amount: number }
-	| { type: 'drain'; damage: number; heal: number };
+// As regras deste arquivo consomem os dados separados e mantêm o caminho público dos tipos.
+export type { Card, CardEffect, EnemyIntent, GamePhase, GameState } from './game-types.js';
 
-export type Card = {
-	id: string;
-	cardKey: keyof typeof CARD_LIBRARY;
-	name: string;
-	cost: number;
-	description: string;
-	glyph: string;
-	effect: CardEffect;
-};
-
-export type EnemyIntent = { type: 'attack' | 'guard'; amount: number };
-export type GamePhase = 'playing' | 'victory' | 'defeat';
-
-export type GameState = {
-	playerHp: number;
-	playerMaxHp: number;
-	playerBlock: number;
-	energy: number;
-	turn: number;
-	enemyHp: number;
-	enemyMaxHp: number;
-	enemyBlock: number;
-	enemyPoison: number;
-	enemyPoisonTurns: number;
-	enemyName: string;
-	enemyTitle: string;
-	stageName: string;
-	encounter: number;
-	totalEncounters: number;
-	locale: Locale;
-	enemyIntent: EnemyIntent;
-	phase: GamePhase;
-	drawPile: Card[];
-	discardPile: Card[];
-	hand: Card[];
-	log: string[];
-};
-
-type CardTemplate = Omit<Card, 'id'>;
-type LocalizedText = Record<Locale, string>;
-
-type CardDefinition = Omit<CardTemplate, 'cardKey' | 'name' | 'description'> & {
-	name: LocalizedText;
-	description: LocalizedText;
-};
-
-const CARD_LIBRARY = {
-	ashBlade: {
-		name: { pt: 'Lâmina de Cinza', en: 'Ashen Blade' },
-		cost: 1,
-		description: { pt: 'Cause 7 de dano.', en: 'Deal 7 damage.' },
-		glyph: '⚔',
-		effect: { type: 'damage', amount: 7 }
-	},
-	ironStance: {
-		name: { pt: 'Postura de Ferro', en: 'Iron Stance' },
-		cost: 1,
-		description: { pt: 'Ganhe 6 de bloqueio.', en: 'Gain 6 block.' },
-		glyph: '⬡',
-		effect: { type: 'block', amount: 6 }
-	},
-	breaker: {
-		name: { pt: 'Ruptura', en: 'Rend' },
-		cost: 2,
-		description: { pt: 'Cause 14 de dano.', en: 'Deal 14 damage.' },
-		glyph: '✦',
-		effect: { type: 'damage', amount: 14 }
-	},
-	vitalDew: {
-		name: { pt: 'Orvalho Vital', en: 'Vital Dew' },
-		cost: 1,
-		description: { pt: 'Recupere 5 de vida.', en: 'Restore 5 health.' },
-		glyph: '✧',
-		effect: { type: 'heal', amount: 5 }
-	},
-	poisonThorns: {
-		name: { pt: 'Espinhos Venenosos', en: 'Poison Thorns' },
-		cost: 1,
-		description: { pt: 'Envenene: 3 de dano por 3 turnos.', en: 'Poison: 3 damage for 3 turns.' },
-		glyph: '☠',
-		effect: { type: 'poison', amount: 3, turns: 3 }
-	},
-	emberBreath: {
-		name: { pt: 'Fôlego da Brasa', en: 'Ember Breath' },
-		cost: 1,
-		description: { pt: 'Compre 2 cartas.', en: 'Draw 2 cards.' },
-		glyph: '⟳',
-		effect: { type: 'draw', amount: 2 }
-	},
-	lifeDrain: {
-		name: { pt: 'Dreno Vital', en: 'Life Drain' },
-		cost: 2,
-		description: { pt: 'Cause 8 de dano e recupere 4 de vida.', en: 'Deal 8 damage and restore 4 health.' },
-		glyph: '♧',
-		effect: { type: 'drain', damage: 8, heal: 4 }
-	}
-} satisfies Record<string, CardDefinition>;
-
-const STARTING_DECK: [keyof typeof CARD_LIBRARY, number][] = [
-	['ashBlade', 5],
-	['ironStance', 4],
-	['breaker', 2],
-	['vitalDew', 1],
-	['poisonThorns', 1],
-	['emberBreath', 1],
-	['lifeDrain', 1]
-];
-
-const ENCOUNTERS = [
-	{
-		stageName: { pt: 'AS TERRAS AFUNDADAS', en: 'THE SUNKEN LANDS' },
-		enemyName: { pt: 'O Vigia Oco', en: 'The Hollow Watcher' },
-		enemyTitle: { pt: 'GUARDIÃO DA PASSAGEM', en: 'GATEKEEPER' },
-		enemyMaxHp: 52,
-		minAttack: 9,
-		maxAttack: 11,
-		guardAmount: 6,
-		guardEvery: 3
-	},
-	{
-		stageName: { pt: 'O BREJO DOS SUSSURROS', en: 'THE WHISPERING MARSH' },
-		enemyName: { pt: 'A Bruxa do Brejo', en: 'The Marsh Witch' },
-		enemyTitle: { pt: 'TECELÃ DE RAÍZES', en: 'ROOT WEAVER' },
-		enemyMaxHp: 64,
-		minAttack: 10,
-		maxAttack: 13,
-		guardAmount: 7,
-		guardEvery: 3
-	},
-	{
-		stageName: { pt: 'O ALTAR DAS CINZAS', en: 'THE ALTAR OF ASH' },
-		enemyName: { pt: 'O Cervo de Cinzas', en: 'The Ashen Stag' },
-		enemyTitle: { pt: 'SENHOR DO ALTAR', en: 'LORD OF THE ALTAR' },
-		enemyMaxHp: 78,
-		minAttack: 12,
-		maxAttack: 15,
-		guardAmount: 9,
-		guardEvery: 4
-	}
-] as const;
-
+// Funções internas usadas para criar a partida e aplicar seus efeitos.
+// Embaralha uma cópia com Fisher–Yates para preservar o array recebido.
 function shuffle<T>(items: T[]): T[] {
-	const result = [...items];
+	const result = [...items]; // Cópia que receberá a ordem embaralhada.
 
+	// Cada passo troca a posição atual com uma posição aleatória ainda não processada.
 	for (let index = result.length - 1; index > 0; index -= 1) {
-		const swapIndex = Math.floor(Math.random() * (index + 1));
-		[result[index], result[swapIndex]] = [result[swapIndex], result[index]];
+		const swapIndex = Math.floor(Math.random() * (index + 1)); // Posição aleatória ainda não processada.
+		[result[index], result[swapIndex]] = [result[swapIndex], result[index]]; // Troca os itens das posições.
 	}
 
 	return result;
 }
 
+// Decide entre defesa periódica e ataque, usando o encontro para obter seus valores.
 function makeEnemyIntent(turn: number, encounter: number, randomize = true): EnemyIntent {
-	const stats = ENCOUNTERS[encounter];
-	if (turn % stats.guardEvery === 0) return { type: 'guard', amount: stats.guardAmount };
-	const damage = randomize
+	const stats = ENCOUNTERS[encounter]; // Limites de ataque e defesa do encontro atual.
+	// O número do turno determina quando o inimigo se defende.
+	if (turn % stats.guardEvery === 0) {
+		return { type: 'guard', amount: stats.guardAmount }; // A intenção de defesa informa o valor que será somado ao bloqueio.
+	}
+	// Em partidas aleatórias, sorteia um dano dentro dos limites definidos para a fase.
+	const damage = randomize // Sorteia entre os limites ou usa o mínimo no modo determinístico.
 		? stats.minAttack + Math.floor(Math.random() * (stats.maxAttack - stats.minAttack + 1))
 		: stats.minAttack;
-	return { type: 'attack', amount: damage };
+	return { type: 'attack', amount: damage }; // O estado guarda a ação e o valor que a interface anunciará.
 }
 
+// Coloca a mensagem mais recente no início e limita o histórico às quatro últimas.
 function addLog(state: GameState, message: string): GameState {
+	// Registra a mensagem mais recente e descarta qualquer item após os quatro primeiros.
 	return { ...state, log: [message, ...state.log].slice(0, 4) };
 }
 
+// Seleciona o texto correspondente ao idioma ativo.
 function localized(locale: Locale, pt: string, en: string): string {
+	// Retorna o texto no idioma atual sem alterar os valores de origem.
 	return locale === 'pt' ? pt : en;
 }
 
+// Combina a seleção de idioma com a atualização do histórico.
 function addLocalizedLog(state: GameState, pt: string, en: string): GameState {
+	// Primeiro seleciona o idioma salvo no estado e depois aplica o limite de quatro mensagens.
 	return addLog(state, localized(state.locale, pt, en));
 }
 
+// Uma das rotinas centrais do baralho: compra, recicla e devolve novas pilhas sem mutar o estado recebido.
 function drawCards(state: GameState, count: number): GameState {
-	let drawPile = [...state.drawPile];
-	const discardPile = [...state.discardPile];
-	const hand = [...state.hand];
+	let drawPile = [...state.drawPile]; // Cópia que receberá cartas recicladas.
+	const discardPile = [...state.discardPile]; // Cópia que pode ser esvaziada ao embaralhar.
+	const hand = [...state.hand]; // Cópia que recebe as cartas compradas.
 
+	// Repete até comprar a quantidade pedida ou não haver mais cartas disponíveis.
 	for (let index = 0; index < count; index += 1) {
 		if (drawPile.length === 0) {
 			if (discardPile.length === 0) break;
-			drawPile = shuffle(discardPile.splice(0));
+			// Esvazia o descarte, embaralha-o e volta a usá-lo como pilha de compra.
+			drawPile = shuffle(discardPile.splice(0)); // Move todo o descarte, embaralhado, para a compra.
 		}
 
-		const card = drawPile.pop();
-		if (card) hand.push(card);
+		// A última carta da pilha é a próxima a ser comprada.
+		const card = drawPile.pop(); // Retira a próxima carta do topo da pilha.
+		if (card) hand.push(card); // Coloca a carta na mão se ainda havia uma disponível.
 	}
 
+	// Retorna o estado atualizado com as três pilhas novas.
 	return { ...state, drawPile, discardPile, hand };
 }
 
-function createCard(cardKey: keyof typeof CARD_LIBRARY, id: string, locale: Locale): Card {
-	const definition = CARD_LIBRARY[cardKey];
+// Cria uma carta completa a partir do catálogo e do idioma da partida.
+function createCard(cardKey: CardKey, id: string, locale: Locale): Card {
+	const definition = CARD_LIBRARY[cardKey]; // Busca dados base e traduções da carta.
 	return {
-		...definition,
-		cardKey,
-		id,
-		name: definition.name[locale],
-		description: definition.description[locale]
+		...definition, // Copia custo, símbolo e efeito sem alterar o catálogo original.
+		cardKey, // Mantém a chave para localizar a carta novamente ao trocar de idioma.
+		id, // Distingue esta cópia das demais cartas do mesmo tipo.
+		name: definition.name[locale], // Escolhe o nome traduzido para a partida.
+		description: definition.description[locale] // Escolhe a descrição traduzida para a partida.
 	};
 }
 
+// Monta estado inicial, baralho e mão; randomize=false permite uma execução determinística.
 export function createRun(randomize = true, locale: Locale = 'pt'): GameState {
+	// O contador garante um id diferente para cada cópia da mesma carta.
 	let nextCardId = 0;
+	// Expande a lista de cópias do baralho em objetos Card.
 	const cards = STARTING_DECK.flatMap(([cardKey, copies]) =>
+		// Cria a quantidade indicada para cada tipo de carta e gera um id novo por cópia.
 		Array.from({ length: copies }, () => createCard(cardKey, `card-${nextCardId++}`, locale))
 	);
-	const drawPile = randomize ? shuffle(cards) : cards;
-	const firstEncounter = ENCOUNTERS[0];
-	const initialState: GameState = {
-		playerHp: 66,
+	// O modo determinístico mantém a ordem cadastrada, útil para testes e depuração.
+	const drawPile = randomize ? shuffle(cards) : cards; // Pilha usada para as primeiras compras.
+	const firstEncounter = ENCOUNTERS[0]; // A partida sempre começa pelo primeiro encontro.
+	// Inicializa vida, recursos, inimigo, idioma, fase e histórico da nova partida.
+	const initialState: GameState = { // Estado completo antes de distribuir a mão inicial.
+		playerHp: 66, // Vida inicial atual do jogador.
 		playerMaxHp: 66,
 		playerBlock: 0,
 		energy: 3,
 		turn: 1,
-		enemyHp: firstEncounter.enemyMaxHp,
+		enemyHp: firstEncounter.enemyMaxHp, // O primeiro inimigo começa com a vida máxima.
 		enemyMaxHp: firstEncounter.enemyMaxHp,
 		enemyBlock: 0,
 		enemyPoison: 0,
@@ -235,10 +117,10 @@ export function createRun(randomize = true, locale: Locale = 'pt'): GameState {
 		totalEncounters: ENCOUNTERS.length,
 		locale,
 		enemyIntent: makeEnemyIntent(1, 0, randomize),
-		phase: 'playing',
-		drawPile,
-		discardPile: [],
-		hand: [],
+		phase: 'playing', // Indica que as ações de combate estão liberadas.
+		drawPile, // Mantém as cartas restantes após eventual embaralhamento.
+		discardPile: [], // Começa vazio; cartas usadas serão adicionadas durante a luta.
+		hand: [], // Começa vazia e recebe cinco cartas logo após criar o estado.
 		log: [
 			localized(
 				locale,
@@ -248,83 +130,117 @@ export function createRun(randomize = true, locale: Locale = 'pt'): GameState {
 		]
 	};
 
+	// A partida começa com cinco cartas na mão.
 	return drawCards(initialState, 5);
 }
 
+// Resolve o efeito mais detalhado das cartas; o campo type faz o TypeScript selecionar os dados de cada variante.
+function applyCardEffect(state: GameState, card: Card): GameState {
+	// Cada case usa apenas os campos válidos para aquele efeito e devolve um novo estado com uma mensagem.
+	switch (card.effect.type) {
+		case 'damage': {
+			// O bloqueio do inimigo absorve dano antes de reduzir a vida.
+			const absorbed = Math.min(state.enemyBlock, card.effect.amount);
+			// Apenas o dano que ultrapassa o bloqueio reduz os pontos de vida.
+			const damage = card.effect.amount - absorbed;
+			// Copia o estado e atualiza vida e bloqueio do inimigo.
+			const next = {
+				...state,
+				enemyHp: Math.max(0, state.enemyHp - damage),
+				enemyBlock: state.enemyBlock - absorbed
+			};
+			// O registro informa o dano que passou pelo bloqueio, não o valor bruto da carta.
+			return addLocalizedLog(
+				next,
+				`${card.name}: ${damage} de dano a ${next.enemyName}.`,
+				`${card.name}: ${damage} damage to ${next.enemyName}.`
+			);
+		}
+		case 'block': {
+			// Bloqueio é acumulado no jogador para a próxima ação inimiga.
+			const next = { ...state, playerBlock: state.playerBlock + card.effect.amount };
+			// O texto corresponde ao bloqueio recém-adicionado pelo efeito desta carta.
+			return addLocalizedLog(
+				next,
+				`${card.name}: +${card.effect.amount} de bloqueio.`,
+				`${card.name}: +${card.effect.amount} block.`
+			);
+		}
+		case 'heal': {
+			// Cura respeita o limite máximo de vida.
+			const healed = Math.min(card.effect.amount, state.playerMaxHp - state.playerHp);
+			// Soma somente a parte da cura que cabe na vida restante.
+			const next = { ...state, playerHp: state.playerHp + healed };
+			// Registra a cura efetiva, que pode ser menor que o valor escrito na carta.
+			return addLocalizedLog(
+				next,
+				`${card.name}: recuperou ${healed} de vida.`,
+				`${card.name}: restored ${healed} health.`
+			);
+		}
+		case 'poison': {
+			// Veneno acumula dano e mantém a maior duração entre aplicações.
+			const next = {
+				...state,
+				enemyPoison: state.enemyPoison + card.effect.amount,
+				enemyPoisonTurns: Math.max(state.enemyPoisonTurns, card.effect.turns)
+			};
+			// O log confirma o efeito; dano e duração foram guardados no estado acima.
+			return addLocalizedLog(
+				next,
+				`${card.name}: ${next.enemyName} foi envenenado.`,
+				`${card.name}: ${next.enemyName} is poisoned.`
+			);
+		}
+		case 'draw': {
+			// A compra reutiliza o embaralhamento da pilha de descarte quando necessário.
+			const next = drawCards(state, card.effect.amount);
+			// O estado retornado já contém a nova mão e as pilhas atualizadas.
+			return addLocalizedLog(
+				next,
+				`${card.name}: comprou ${card.effect.amount} cartas.`,
+				`${card.name}: drew ${card.effect.amount} cards.`
+			);
+		}
+		case 'drain': {
+			// Dreno aplica dano após bloqueio e cura sem ultrapassar a vida máxima.
+			const absorbed = Math.min(state.enemyBlock, card.effect.damage);
+			const damage = card.effect.damage - absorbed;
+			const healed = Math.min(card.effect.heal, state.playerMaxHp - state.playerHp);
+			// Aplica os dois resultados na mesma cópia do estado.
+			const next = {
+				...state,
+				enemyHp: Math.max(0, state.enemyHp - damage),
+				enemyBlock: state.enemyBlock - absorbed,
+				playerHp: state.playerHp + healed
+			};
+			return addLocalizedLog(
+				next,
+				`${card.name}: ${damage} de dano e +${healed} de vida.`,
+				`${card.name}: ${damage} damage and +${healed} health.`
+			);
+		}
+	}
+}
+
+// Remove a carta da mão, aplica o efeito e atualiza o resultado da luta.
 export function playCard(state: GameState, cardId: string): GameState {
+	// Procura a carta na mão; cartas ausentes ou jogadas fora da fase/energia são ignoradas.
 	const card = state.hand.find((item) => item.id === cardId);
+	// O retorno antecipado impede custo, efeito e mensagens para uma jogada inválida.
 	if (!card || state.phase !== 'playing' || card.cost > state.energy) return state;
 
-	let next: GameState = {
+	// Primeiro consome energia e move a carta; depois envia o novo estado ao resolvedor de efeitos.
+	const readyState: GameState = {
 		...state,
 		energy: state.energy - card.cost,
 		hand: state.hand.filter((item) => item.id !== cardId),
 		discardPile: [...state.discardPile, card]
 	};
+	// O resolvedor recebe o estado já com custo pago e carta movida para o descarte.
+	let next = applyCardEffect(readyState, card);
 
-	if (card.effect.type === 'damage') {
-		const absorbed = Math.min(next.enemyBlock, card.effect.amount);
-		const damage = card.effect.amount - absorbed;
-		next = {
-			...next,
-			enemyHp: Math.max(0, next.enemyHp - damage),
-			enemyBlock: next.enemyBlock - absorbed
-		};
-		next = addLocalizedLog(
-			next,
-			`${card.name}: ${damage} de dano a ${next.enemyName}.`,
-			`${card.name}: ${damage} damage to ${next.enemyName}.`
-		);
-	} else if (card.effect.type === 'block') {
-		next = { ...next, playerBlock: next.playerBlock + card.effect.amount };
-		next = addLocalizedLog(
-			next,
-			`${card.name}: +${card.effect.amount} de bloqueio.`,
-			`${card.name}: +${card.effect.amount} block.`
-		);
-	} else if (card.effect.type === 'heal') {
-		const healed = Math.min(card.effect.amount, next.playerMaxHp - next.playerHp);
-		next = { ...next, playerHp: next.playerHp + healed };
-		next = addLocalizedLog(
-			next,
-			`${card.name}: recuperou ${healed} de vida.`,
-			`${card.name}: restored ${healed} health.`
-		);
-	} else if (card.effect.type === 'poison') {
-		next = {
-			...next,
-			enemyPoison: next.enemyPoison + card.effect.amount,
-			enemyPoisonTurns: Math.max(next.enemyPoisonTurns, card.effect.turns)
-		};
-		next = addLocalizedLog(
-			next,
-			`${card.name}: ${next.enemyName} foi envenenado.`,
-			`${card.name}: ${next.enemyName} is poisoned.`
-		);
-	} else if (card.effect.type === 'draw') {
-		next = drawCards(next, card.effect.amount);
-		next = addLocalizedLog(
-			next,
-			`${card.name}: comprou ${card.effect.amount} cartas.`,
-			`${card.name}: drew ${card.effect.amount} cards.`
-		);
-	} else {
-		const absorbed = Math.min(next.enemyBlock, card.effect.damage);
-		const damage = card.effect.damage - absorbed;
-		const healed = Math.min(card.effect.heal, next.playerMaxHp - next.playerHp);
-		next = {
-			...next,
-			enemyHp: Math.max(0, next.enemyHp - damage),
-			enemyBlock: next.enemyBlock - absorbed,
-			playerHp: next.playerHp + healed
-		};
-		next = addLocalizedLog(
-			next,
-			`${card.name}: ${damage} de dano e +${healed} de vida.`,
-			`${card.name}: ${damage} damage and +${healed} health.`
-		);
-	}
-
+	// A vitória é definida depois do efeito para cobrir dano direto, veneno e dreno.
 	if (next.enemyHp === 0) {
 		next = { ...next, phase: 'victory' };
 		next = addLocalizedLog(
@@ -334,17 +250,22 @@ export function playCard(state: GameState, cardId: string): GameState {
 		);
 	}
 
+	// Devolve a nova partida para quem chamou, normalmente o handler da tela de combate.
 	return next;
 }
 
+// Inicia o próximo encontro após uma vitória.
 export function advanceEncounter(state: GameState): GameState {
+	// Calcula o índice seguinte e consulta a configuração correspondente.
 	const nextEncounter = state.encounter + 1;
 	const nextStats = ENCOUNTERS[nextEncounter];
+	// Sem vitória ou sem encontro seguinte, mantém o estado original.
 	if (state.phase !== 'victory' || !nextStats) return state;
 
+	// Mantém baralho e idioma, restaura recursos e configura o novo inimigo.
 	const next: GameState = {
 		...state,
-		playerHp: Math.min(state.playerMaxHp, state.playerHp + 8),
+		playerHp: Math.min(state.playerMaxHp, state.playerHp + 8), // Recupera oito pontos sem ultrapassar o máximo.
 		playerBlock: 0,
 		energy: 3,
 		turn: 1,
@@ -359,8 +280,8 @@ export function advanceEncounter(state: GameState): GameState {
 		encounter: nextEncounter,
 		enemyIntent: makeEnemyIntent(1, nextEncounter),
 		phase: 'playing',
-		discardPile: [...state.discardPile, ...state.hand],
-		hand: [],
+		discardPile: [...state.discardPile, ...state.hand], // Cartas da mão anterior passam para o descarte.
+		hand: [], // A mão será preenchida novamente após preparar o novo encontro.
 		log: [
 			localized(
 				state.locale,
@@ -370,14 +291,20 @@ export function advanceEncounter(state: GameState): GameState {
 		]
 	};
 
+	// Compra a mão inicial do próximo encontro antes de devolver o estado.
 	return drawCards(next, 5);
 }
 
+// Atualiza os textos da partida sem trocar as cartas ou seus identificadores.
 export function setGameLocale(state: GameState, locale: Locale): GameState {
+	// Evita reconstruir cartas quando o idioma selecionado já está ativo.
 	if (state.locale === locale) return state;
 
+	// Recria cada carta com o mesmo id e a tradução do novo idioma.
 	const localizeCards = (cards: Card[]) =>
+		// Preserva o id de cada carta e atualiza seu nome/descrição a partir do catálogo.
 		cards.map((card) => createCard(card.cardKey, card.id, locale));
+	// Obtém as traduções do inimigo da fase atual.
 	const encounter = ENCOUNTERS[state.encounter];
 
 	return {
@@ -386,18 +313,22 @@ export function setGameLocale(state: GameState, locale: Locale): GameState {
 		enemyName: encounter.enemyName[locale],
 		enemyTitle: encounter.enemyTitle[locale],
 		stageName: encounter.stageName[locale],
-		drawPile: localizeCards(state.drawPile),
-		discardPile: localizeCards(state.discardPile),
-		hand: localizeCards(state.hand),
-		log: []
+		drawPile: localizeCards(state.drawPile), // Atualiza as cartas ainda não compradas.
+		discardPile: localizeCards(state.discardPile), // Atualiza as cartas já usadas.
+		hand: localizeCards(state.hand), // Atualiza as cartas visíveis ao jogador.
+		log: [] // Limpa frases antigas para não misturar os idiomas.
 	};
 }
 
+// Transição mais complexa do turno: processa veneno, executa a intenção antiga, decide derrota e prepara a nova rodada.
 export function endTurn(state: GameState): GameState {
+	// Não processa ações após vitória ou derrota.
 	if (state.phase !== 'playing') return state;
 
-	let next = { ...state };
+	// state continua representando o início do turno; next acumula as alterações sem mutar o objeto recebido.
+	let next = { ...state }; // Cópia que acumula veneno, ação inimiga e preparação do próximo turno.
 	if (state.enemyPoison > 0 && state.enemyPoisonTurns > 0) {
+		// Aplica o dano periódico e reduz a duração restante do veneno.
 		next = {
 			...next,
 			enemyHp: Math.max(0, next.enemyHp - state.enemyPoison),
@@ -408,8 +339,10 @@ export function endTurn(state: GameState): GameState {
 			`${state.enemyName} sofre ${state.enemyPoison} de dano venenoso.`,
 			`${state.enemyName} takes ${state.enemyPoison} poison damage.`
 		);
+		// Remove o dano contínuo quando a duração chega a zero.
 		if (next.enemyPoisonTurns === 0) next = { ...next, enemyPoison: 0 };
 		if (next.enemyHp === 0) {
+			// O veneno pode encerrar a luta antes da ação inimiga.
 			next = { ...next, phase: 'victory' };
 			next = addLocalizedLog(
 				next,
@@ -420,7 +353,9 @@ export function endTurn(state: GameState): GameState {
 		}
 	}
 
+	// Executa a intenção previamente exibida: atacar ou ganhar bloqueio.
 	if (state.enemyIntent.type === 'attack') {
+		// Bloqueio reduz o ataque até zero; dano restante é subtraído da vida atual.
 		const damage = Math.max(0, state.enemyIntent.amount - state.playerBlock);
 		next = { ...next, playerHp: Math.max(0, state.playerHp - damage) };
 		next = addLocalizedLog(
@@ -429,6 +364,7 @@ export function endTurn(state: GameState): GameState {
 			`${state.enemyName} attacks: you take ${damage} damage.`
 		);
 	} else {
+		// A intenção de defesa aumenta o bloqueio existente do inimigo.
 		next = { ...next, enemyBlock: next.enemyBlock + state.enemyIntent.amount };
 		next = addLocalizedLog(
 			next,
@@ -438,19 +374,22 @@ export function endTurn(state: GameState): GameState {
 	}
 
 	if (next.playerHp === 0) {
+		// Encerra a partida e limpa o bloqueio que não será mais usado.
 		return { ...next, phase: 'defeat', playerBlock: 0 };
 	}
 
+	// Prepara a rodada seguinte, recicla a mão no descarte e define a próxima intenção.
 	const nextTurn = state.turn + 1;
 	next = {
 		...next,
-		playerBlock: 0,
-		energy: 3,
-		turn: nextTurn,
+		playerBlock: 0, // O bloqueio do jogador só protege contra uma ação inimiga.
+		energy: 3, // Restaura a energia gasta durante o turno concluído.
+		turn: nextTurn, // Avança o contador usado pela interface e pela intenção inimiga.
 		enemyIntent: makeEnemyIntent(nextTurn, state.encounter),
-		hand: [],
-		discardPile: [...next.discardPile, ...next.hand]
+		hand: [], // Remove a mão anterior antes de comprar a próxima.
+		discardPile: [...next.discardPile, ...next.hand] // Recicla para o descarte as cartas não usadas.
 	};
+	// Compra cinco cartas para a nova mão e conclui a transição de turno.
 	next = drawCards(next, 5);
 
 	return next;

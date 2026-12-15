@@ -1,4 +1,4 @@
-/* Tela de combate: fase, tabuleiro e informações do jogador. */
+/* Cabeçalho do encontro e tabuleiro de combate. */
 .chapter-line {
 	display: flex;
 	justify-content: space-between;
@@ -196,6 +196,7 @@
 	color: #bd985a;
 }
 
+/* O Svelte aplica estas classes quando o estado muda; a animação mostra o valor temporário. */
 .combat-feedback {
 	position: absolute;
 	z-index: 6;
@@ -204,42 +205,47 @@
 	letter-spacing: 0.08em;
 	pointer-events: none;
 	text-shadow: 0 2px 8px #000;
-	animation: feedback-float 0.9s ease-out both;
+	animation: feedback-float 0.9s ease-out both; /* Liga o texto à animação de subida e desaparecimento. */
 }
 
+/* Posiciona o feedback da personagem no alto do painel dela. */
 .hero-feedback {
 	top: 12px;
 	right: 10px;
 	color: #f0a17b;
 }
 
+/* Posiciona o feedback do inimigo junto à ilustração. */
 .enemy-feedback {
 	top: 10px;
 	right: 0;
 	color: #f0a17b;
 }
 
+/* Cura troca a cor para verde para diferenciar o valor positivo do dano. */
 .combat-feedback.feedback-heal {
 	color: #b7d18b;
 }
 
+/* Bloqueio usa dourado para representar defesa/escudo. */
 .combat-feedback.feedback-block {
 	color: #c8c27e;
 }
 
+/* Resposta visual da personagem conforme o feedback recebido pelo componente. */
 .hero-hit {
-	animation: hero-hit 0.42s ease-out;
+	animation: hero-hit 0.42s ease-out; /* Recuo curto usado quando a personagem recebe dano. */
 }
 
 .hero-heal {
-	animation: hero-heal 0.65s ease-out;
+	animation: hero-heal 0.65s ease-out; /* Brilho verde da cura. */
 }
 
 .hero-blocked {
-	animation: hero-blocked 0.5s ease-out;
+	animation: hero-blocked 0.5s ease-out; /* Brilho interno que confirma o bloqueio. */
 }
 
-/* Intenção do inimigo e ilustração feita de formas CSS. */
+/* Intenção e silhueta do inimigo, montada com elementos CSS. */
 .combat-center {
 	z-index: 1;
 	display: flex;
@@ -303,16 +309,17 @@
 	filter: drop-shadow(0 18px 22px #0008);
 }
 
+/* Cada classe de movimento selecionada no Svelte ativa um keyframe diferente. */
 .enemy-hit {
-	animation: enemy-hit 0.42s ease-out;
+	animation: enemy-hit 0.42s ease-out; /* Reação ao sofrer dano de uma carta. */
 }
 
 .enemy-attacking {
-	animation: enemy-attack 0.5s ease-in-out;
+	animation: enemy-attack 0.5s ease-in-out; /* Avanço do inimigo ao executar o ataque anunciado. */
 }
 
 .enemy-guarding {
-	animation: enemy-guard 0.5s ease-out;
+	animation: enemy-guard 0.5s ease-out; /* Ampliação e brilho ao ganhar bloqueio. */
 }
 
 .enemy-halo {
@@ -665,7 +672,7 @@
 	font-size: 12px;
 }
 
-/* Mão, cartas, energia e comandos do turno. */
+/* Mão, cartas e controles do turno. */
 .action-area {
 	padding: 25px 0 0;
 }
@@ -1064,27 +1071,33 @@
 	}
 }
 
+/* O texto aparece, sobe e desaparece enquanto permanece legível no centro. */
 @keyframes feedback-float {
 	0% {
+		/* Começa oculto, abaixo da posição final e um pouco menor. */
 		opacity: 0;
 		transform: translateY(14px) scale(0.85);
 	}
 
 	18% {
+		/* Surge rapidamente e passa levemente do tamanho normal. */
 		opacity: 1;
 		transform: translateY(0) scale(1.08);
 	}
 
 	75% {
+		/* Mantém o texto visível antes de iniciar o desaparecimento. */
 		opacity: 1;
 	}
 
 	100% {
+		/* Termina mais alto e transparente. */
 		opacity: 0;
 		transform: translateY(-24px) scale(1);
 	}
 }
 
+/* O inimigo desloca-se para os lados como resposta a um golpe. */
 @keyframes enemy-hit {
 	0%,
 	100% {
@@ -1092,14 +1105,17 @@
 	}
 
 	30% {
+		/* Afasta a silhueta para a direita e inclina o corpo para representar o impacto. */
 		transform: translateX(15px) rotate(4deg);
 	}
 
 	60% {
+		/* Corrige para o lado oposto, criando uma oscilação antes de parar. */
 		transform: translateX(-6px) rotate(-2deg);
 	}
 }
 
+/* O inimigo avança em direção ao jogador e depois retorna à posição inicial. */
 @keyframes enemy-attack {
 	0%,
 	100% {
@@ -1107,14 +1123,17 @@
 	}
 
 	45% {
+		/* Valor negativo move o inimigo para a esquerda, em direção à personagem. */
 		transform: translateX(-34px) scale(1.06);
 	}
 
 	70% {
+		/* Inicia o retorno à posição original mantendo parte da escala do impacto. */
 		transform: translateX(-24px) scale(1.03);
 	}
 }
 
+/* A defesa aumenta a silhueta e adiciona brilho dourado por um instante. */
 @keyframes enemy-guard {
 	0%,
 	100% {
@@ -1122,11 +1141,13 @@
 	}
 
 	45% {
+		/* Escala destaca a defesa e o filtro aplica o brilho dourado temporário. */
 		transform: scale(1.06);
 		filter: drop-shadow(0 0 22px #d5c477);
 	}
 }
 
+/* A personagem recua e clareia quando recebe dano. */
 @keyframes hero-hit {
 	0%,
 	100% {
@@ -1134,15 +1155,18 @@
 	}
 
 	30% {
+		/* Brilho claro e deslocamento para trás sinalizam dano na personagem. */
 		transform: translateX(-8px);
 		filter: brightness(1.55);
 	}
 
 	65% {
+		/* Movimento contrário encerra o balanço antes do retorno ao início. */
 		transform: translateX(5px);
 	}
 }
 
+/* A cura destaca a personagem com brilho verde, sem deslocá-la. */
 @keyframes hero-heal {
 	0%,
 	100% {
@@ -1150,10 +1174,12 @@
 	}
 
 	45% {
+		/* Aumenta brilho e adiciona sombra verde para sinalizar vida recuperada. */
 		filter: brightness(1.45) drop-shadow(0 0 12px #9fc77b);
 	}
 }
 
+/* O bloqueio cria um brilho interno dourado no painel da personagem. */
 @keyframes hero-blocked {
 	0%,
 	100% {
@@ -1161,11 +1187,14 @@
 	}
 
 	45% {
+		/* Expande a sombra para formar um anel dourado dentro do painel. */
 		box-shadow: inset 0 0 24px #d9c97766;
 	}
 }
 
+/* Respeita a preferência do sistema, reduzindo a duração dos movimentos. */
 @media (prefers-reduced-motion: reduce) {
+	/* Seleciona as animações de combate para encurtá-las se o usuário pediu menos movimento. */
 	.combat-feedback,
 	.hero-hit,
 	.hero-heal,
@@ -1173,6 +1202,6 @@
 	.enemy-hit,
 	.enemy-attacking,
 	.enemy-guarding {
-		animation-duration: 0.01ms;
+		animation-duration: 0.01ms; /* Mantém o estado final, quase sem movimento perceptível. */
 	}
 }
